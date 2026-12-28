@@ -8,6 +8,14 @@ Web Push for any application: VAPID keys and signatures, aes128gcm payload encry
 
 ## Layout
 
+- `source/<module>/`: one module per folder. Server: `vapid-key-create`, `vapid-key-export`, `vapid-key-import`,
+  `vapid-token-create`, `vapid-token-verify`, `payload-encrypt`, `payload-decrypt`, `subscription-check`,
+  `notification-send`. Browser: `permission-read`, `permission-request`, `push-subscribe`, `push-unsubscribe`. Service
+  worker: `push-listen`, `notification-payload-read`. Building blocks: `content-key-derive`, `p-256-private-key-import`,
+  `point-check`, `byte-decode`.
+- `source/test-fixture/rfc-8291-vector/`: RFC 8291's example keys, salt, plaintext and message, verbatim (not built,
+  not measured)
+
 - `source/`: the code, one thing per folder named after it (`index.ts(x)`, with `type.ts`, `index.module.scss`, `unit-test.ts(x)`, `benchmark-test.ts` beside it); imports use the package name (`@sharadox/<repository>/…`), never `@/`
 - `source/license/`: the license texts, `portuguese.md` (binding) and `english.md` (translation)
 - `.github/`: continuous integration and Dependabot, written by the tool's `workflow-sync` from `Sharadox/git-hub-action-library` (do not edit by hand)
@@ -32,6 +40,16 @@ Web Push for any application: VAPID keys and signatures, aes128gcm payload encry
 - **Every quick check at once:** `pnpm verify` (Turborepo, cached). The tool's `ship` runs it before anything is pushed.
 
 The workspace's `sharadox` program (`node ../sharadox-tool/source/command/entry/index.ts <command>` from here) runs the branch flow: `fetch`, `ship`, `check`, `merge`, `bump`, `chain`.
+
+## Rules of this library
+
+- **Only WebCrypto** (ECDH P-256, HKDF, AES-GCM, ECDSA): no home-made cryptography and no `web-push` package. If
+  WebCrypto ever lacks something, an audited library (`@noble`) comes before writing anything.
+- **The RFC vectors stay verbatim.** `payload-encrypt` must give RFC 8291's example message byte for byte; a change
+  that breaks it is wrong, whatever else passes.
+- **No network in tests:** `sendNotification` takes an injectable `fetch`.
+- Generic and unbranded: no product's words, addresses or styles; an application passes its own (fallback title,
+  icon, subject).
 
 ## Rules
 

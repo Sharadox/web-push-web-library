@@ -5,6 +5,33 @@
 This file describes the repository itself, for language models and agents.
 
 - Repository: https://github.com/Sharadox/web-push-web-library (Sharadox organization; main branch `index`, work on `<feature>.development` → `development` → `index`)
+- Package: @sharadox/web-push-web-library (public npm); every module its own path, `@sharadox/web-push-web-library/<module>`, types at `<module>/type`
+- Peer dependency: @sharadox/end-to-end-encryption-web-library ^0.5.0 (base64url; every 0.5 release, no prerelease): the application installs it and its one copy is used
 - Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
 - Commands: pnpm install, pnpm test:unit, pnpm build, pnpm lint, pnpm type-check, pnpm verify
 - License: Sharadox Open Source License (Licença de Código Aberto Sharadox) 0.3.0; LICENSE.md links the binding Portuguese text (source/license/portuguese.md) and the English translation (source/license/english.md)
+
+## Server
+
+- vapid-key-create: createVapidKeys() → { publicKey, privateKey } base64url (65-byte point, 32-byte scalar)
+- vapid-key-export: exportVapidKeys(cryptoKeyPair) → VapidKeys
+- vapid-key-import: importVapidKeys(VapidKeys) → { privateKey: CryptoKey (sign only), publicKey: string }; checks sizes and that they are one pair
+- vapid-token-create: createVapidToken({ audience, subject, keys, lifetime?, now? }) → ES256 JWT { aud: origin, exp, sub } (RFC 8292)
+- vapid-token-verify: verifyVapidToken({ token, publicKey, now? }) → claims, or throws
+- payload-encrypt: encryptPayload({ payload, keys: { p256dh, auth } }) → aes128gcm body (RFC 8291/8188), MAXIMUM_PAYLOAD_SIZE 3993
+- payload-decrypt: decryptPayload({ body, keys: { publicKey, privateKey, authenticationSecret } }) → plaintext (tests)
+- subscription-check: checkSubscription(unknown) → { valid: true, subscription } | { valid: false, reason }
+- notification-send: sendNotification({ subscription, payload?, vapidKeys, subject, timeToLive? (86400), urgency? (normal), topic?, fetch?, now? }) → { kind: "sent" | "gone" (404/410: delete it) | "rate-limited" (retryAfter seconds | null) | "failed" (httpStatus, body) | "unreachable" (error) | "invalid" (reason) }
+
+## Browser and service worker
+
+- permission-read: readNotificationPermission(scope?) → "granted" | "denied" | "default" | "unsupported"
+- permission-request: requestNotificationPermission(scope?) → the same, after asking
+- push-subscribe: subscribePush({ registration, vapidPublicKey }) → WebPushSubscription (reuses a same-key subscription)
+- push-unsubscribe: unsubscribePush(registration) → old endpoint | null
+- push-listen: listenToPush(self, { fallbackTitle?, icon?, badge?, format? }): shows { title, body, url, tag } payloads, or format(data) → { title, body? } | null worded on the device (url and tag still from the payload); a click focuses or opens url (same origin only)
+- notification-payload-read: readNotificationPayload(text) → { title, body?, url?, tag? } | null
+
+## Guarantees
+
+- WebCrypto only; tested byte for byte against RFC 8291's example (Section 5, Appendix A); VAPID tokens tested by signature verification; no network in tests (injectable fetch).
