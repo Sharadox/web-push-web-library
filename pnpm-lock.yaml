@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@sharadox/end-to-end-encryption-web-library':
-        specifier: ^0.5.1
-        version: 0.5.1
+        specifier: ^0.6.0
+        version: 0.6.0
       '@sharadox/es-lint-configuration-web-library':
         specifier: ^0.1.5
         version: 0.1.5(eslint@9.39.5)(typescript@6.0.3)
@@ -453,8 +453,8 @@ packages:
   '@scure/bip39@2.5.0':
     resolution: {integrity: sha512-xkr8ksnPEvrofXL/xO/hPejbGKQgWY7+trEyCOdV7ZcY+mZFbTHCgZEcEaRg73gU8UXXl1NxAlNRKwalsksLnA==}
 
-  '@sharadox/end-to-end-encryption-web-library@0.5.1':
-    resolution: {integrity: sha512-5jfx3egsN8Zdc8Z7ieZITeS7MfOUT1jNb+UCj7/QdnxLthLQqBjF/d+bZLokQAv2MzvgkpNLlW0GssHGiJBYTA==}
+  '@sharadox/end-to-end-encryption-web-library@0.6.0':
+    resolution: {integrity: sha512-JQKrULEWcLLfClnmlCfIG+8eWvTkdO8XNQzO/az0hPecr0lPduTYsMWv4Z0WcIZ6wwSJxE6AhQChGNJ4oZT6vA==}
     engines: {node: '>=26'}
     hasBin: true
 
@@ -1881,7 +1881,7 @@ snapshots:
     dependencies:
       '@noble/hashes': 2.5.0
 
-  '@sharadox/end-to-end-encryption-web-library@0.5.1':
+  '@sharadox/end-to-end-encryption-web-library@0.6.0':
     dependencies:
       '@scure/bip39': 2.5.0
       '@sharadox/web-library': 0.14.0
