@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/web-push-web-library`, newest first.
 
+## 0.1.3
+
+The end-to-end-encryption-web-library peer is ^0.5.0-development.28 (the tests install 0.5.0-development.28 exactly): it takes the 0.5 development build applications pin, which >=0.3.0 doesn't match as a prerelease, and every 0.5 release, so an application holds one copy.
+
 ## 0.1.2
 
 @sharadox/end-to-end-encryption-web-library (base64url) is now a peer dependency (>=0.3.0), kept in devDependencies for the tests: the application's own copy is used, so an application on a newer version holds one copy without an override. Applications install it themselves. listenToPush takes format(data) → { title, body? } | null: the notification worded on the device from the payload's JSON (a bare time shown in the device's own zone and language), with the payload's url and tag; null or a throw keeps the payload's own words.
