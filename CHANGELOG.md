@@ -4,7 +4,7 @@ What changed in each version of `@sharadox/web-push-web-library`, newest first.
 
 ## 0.1.3
 
-The end-to-end-encryption-web-library peer is ^0.5.0-development.28 (the tests install 0.5.0-development.28 exactly): it takes the 0.5 development build applications pin, which >=0.3.0 doesn't match as a prerelease, and every 0.5 release, so an application holds one copy.
+The end-to-end-encryption-web-library peer is ^0.5.0 (the tests install a released 0.5): it takes every 0.5 release and no prerelease, which >=0.3.0 allowed across minor versions, so an application holds one copy.
 
 ## 0.1.2
 

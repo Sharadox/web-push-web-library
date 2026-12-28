@@ -53,16 +53,16 @@
     "*.{json,md,yml,yaml,scss}": "prettier --write"
   },
   "peerDependencies": {
-    "@sharadox/end-to-end-encryption-web-library": "^0.5.0-development.28"
+    "@sharadox/end-to-end-encryption-web-library": "^0.5.0"
   },
   "devDependencies": {
-    "@sharadox/end-to-end-encryption-web-library": "0.5.0-development.28",
-    "@sharadox/es-lint-configuration-web-library": "^0.1.3",
-    "@sharadox/library-build-web-library": "^0.2.1",
-    "@sharadox/prettier-configuration-web-library": "^0.1.2",
-    "@sharadox/turborepo-configuration-web-library": "^0.1.4",
-    "@sharadox/type-script-configuration-web-library": "^0.2.3",
-    "@sharadox/vitest-configuration-web-library": "^0.2.1",
+    "@sharadox/end-to-end-encryption-web-library": "^0.5.1",
+    "@sharadox/es-lint-configuration-web-library": "^0.1.5",
+    "@sharadox/library-build-web-library": "^0.3.2",
+    "@sharadox/prettier-configuration-web-library": "^0.1.4",
+    "@sharadox/turborepo-configuration-web-library": "^0.1.6",
+    "@sharadox/type-script-configuration-web-library": "^0.2.5",
+    "@sharadox/vitest-configuration-web-library": "^0.3.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
