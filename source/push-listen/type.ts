@@ -37,4 +37,17 @@ export interface PushListenOptions {
   icon?: string;
   /** The small monochrome badge address (Android's status bar). */
   badge?: string;
+  /**
+   * Words the notification on the device from the payload's JSON object (its time in the device's own zone and
+   * language, for example), so the server never has to: its title and body are shown, with the payload's `url` and
+   * `tag`. Answering null, or throwing, shows the payload's own `title` and `body` instead; an empty title, the
+   * fallback title.
+   */
+  format?: (data: Record<string, unknown>) => PushNotificationText | null;
+}
+
+/** What `format` gives: the notification's title and text. */
+export interface PushNotificationText {
+  title: string;
+  body?: string;
 }

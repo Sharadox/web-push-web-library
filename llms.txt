@@ -29,7 +29,7 @@ This file describes the repository itself, for language models and agents.
 - permission-request: requestNotificationPermission(scope?) → the same, after asking
 - push-subscribe: subscribePush({ registration, vapidPublicKey }) → WebPushSubscription (reuses a same-key subscription)
 - push-unsubscribe: unsubscribePush(registration) → old endpoint | null
-- push-listen: listenToPush(self, { fallbackTitle?, icon?, badge? }): shows { title, body, url, tag } payloads; a click focuses or opens url (same origin only)
+- push-listen: listenToPush(self, { fallbackTitle?, icon?, badge?, format? }): shows { title, body, url, tag } payloads, or format(data) → { title, body? } | null worded on the device (url and tag still from the payload); a click focuses or opens url (same origin only)
 - notification-payload-read: readNotificationPayload(text) → { title, body?, url?, tag? } | null
 
 ## Guarantees
