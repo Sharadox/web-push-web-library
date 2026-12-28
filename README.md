@@ -13,10 +13,12 @@ It runs wherever WebCrypto and `fetch` do: Node (the current LTS), Vercel functi
 ## Install
 
 ```sh
-pnpm add @sharadox/web-push-web-library
+pnpm add @sharadox/web-push-web-library @sharadox/end-to-end-encryption-web-library
 ```
 
-It has no runtime dependency but `@sharadox/end-to-end-encryption-web-library` (for base64url), and runs wherever
+Its one runtime need, `@sharadox/end-to-end-encryption-web-library` (for base64url), is a **peer dependency**
+(`>=0.3.0`): the library uses the application's own copy, whatever version from 0.3.0 it has, so the application never
+holds two (and needs no override to keep one). It runs wherever
 WebCrypto does: Node.js, browsers and service workers.
 
 ## How it fits together
@@ -124,10 +126,10 @@ bad topic, a payload over 3993 bytes, or VAPID keys that are not one pair.
 
 ### Service worker
 
-| Module                      | Export                                                                                             | What it does                                                                                                                                                                                                                                                                                                                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `push-listen`               | `listenToPush(self, { fallbackTitle, icon, badge })`, types `PushListenScope`, `PushListenOptions` | Shows each push's `{ title, body, url, tag }` (the fallback title, default "New Notification", when there is none: a push must always show something); a click closes it, then focuses a window already on `url` or opens it. Only the application's own addresses open (relative ones resolve against its scope); anything else opens the scope |
-| `notification-payload-read` | `readNotificationPayload(text)`, type `PushNotificationPayload`                                    | Reads the payload JSON; `null` when it is not JSON, has no title, or a field is not text                                                                                                                                                                                                                                                         |
+| Module                      | Export                                                                                                                             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `push-listen`               | `listenToPush(self, { fallbackTitle, icon, badge, format })`, types `PushListenScope`, `PushListenOptions`, `PushNotificationText` | Shows each push's `{ title, body, url, tag }`, or what `format(data)` words from the payload's JSON object on the device (`{ title, body }`, with the payload's `url` and `tag`; null or a throw falls back to the payload's own words), so a server can send a bare time for the device to show in its own zone and language (the fallback title, default "New Notification", when there is none: a push must always show something); a click closes it, then focuses a window already on `url` or opens it. Only the application's own addresses open (relative ones resolve against its scope); anything else opens the scope |
+| `notification-payload-read` | `readNotificationPayload(text)`, type `PushNotificationPayload`                                                                    | Reads the payload JSON; `null` when it is not JSON, has no title, or a field is not text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### Building blocks
 

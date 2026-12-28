@@ -85,3 +85,57 @@ test("a click opens the application's scope without an address, or for another s
     expect(openWindow).toHaveBeenCalledWith("https://calendar.example.com/");
   }
 });
+
+test("format words the notification on the device from the payload's own data; url and tag still come from it", async () => {
+  const { scope, dispatch, showNotification } = fakeScope();
+  const format = vi.fn((data: Record<string, unknown>) =>
+    typeof data.startsAt === "string" ? { title: "Event Reminder", body: `Starts ${data.startsAt}` } : null,
+  );
+  listenToPush(scope, { format, fallbackTitle: "Reminder" });
+  await dispatch("push", pushEvent('{"startsAt":"2027-07-07T08:00:00Z","url":"/en/day","tag":"reminder-1"}'));
+  expect(format).toHaveBeenCalledWith({ startsAt: "2027-07-07T08:00:00Z", url: "/en/day", tag: "reminder-1" });
+  expect(showNotification).toHaveBeenLastCalledWith("Event Reminder", {
+    body: "Starts 2027-07-07T08:00:00Z",
+    tag: "reminder-1",
+    data: { url: "/en/day" },
+  });
+  // A url or tag that isn't text is left out.
+  await dispatch("push", pushEvent('{"startsAt":"2027-07-07T08:00:00Z","url":7,"tag":false}'));
+  expect(showNotification).toHaveBeenLastCalledWith("Event Reminder", {
+    body: "Starts 2027-07-07T08:00:00Z",
+    data: {},
+  });
+});
+
+test("a format that gives nothing or throws leaves the payload as it is; an empty title is the fallback's", async () => {
+  const { scope, dispatch, showNotification } = fakeScope();
+  let mode: "none" | "throw" | "empty" | "title" = "none";
+  listenToPush(scope, {
+    fallbackTitle: "Reminder",
+    format: () => {
+      if (mode === "throw") throw new Error("unreadable");
+      if (mode === "empty") return { title: "" };
+      if (mode === "title") return { title: "Only a Title" };
+      return null;
+    },
+  });
+  await dispatch("push", pushEvent('{"title":"Dentist","body":"Soon"}'));
+  expect(showNotification).toHaveBeenLastCalledWith("Dentist", { body: "Soon", data: {} });
+  mode = "throw";
+  await dispatch("push", pushEvent('{"title":"Dentist"}'));
+  expect(showNotification).toHaveBeenLastCalledWith("Dentist", { data: {} });
+  mode = "empty";
+  await dispatch("push", pushEvent('{"startsAt":"x"}'));
+  expect(showNotification).toHaveBeenLastCalledWith("Reminder", { data: {} });
+  mode = "title";
+  await dispatch("push", pushEvent('{"startsAt":"x"}'));
+  expect(showNotification).toHaveBeenLastCalledWith("Only a Title", { data: {} });
+  // Not an object: format is never asked.
+  mode = "throw";
+  await dispatch("push", pushEvent("[1]"));
+  expect(showNotification).toHaveBeenLastCalledWith("Reminder", { data: {} });
+  for (const text of ["not json", "null", null]) {
+    await dispatch("push", pushEvent(text));
+    expect(showNotification).toHaveBeenLastCalledWith("Reminder", { data: {} });
+  }
+});
