@@ -56,7 +56,7 @@
     "@sharadox/end-to-end-encryption-web-library": "^0.6.0"
   },
   "devDependencies": {
-    "@sharadox/end-to-end-encryption-web-library": "0.6.0-development.39",
+    "@sharadox/end-to-end-encryption-web-library": "^0.6.0",
     "@sharadox/es-lint-configuration-web-library": "^0.1.5",
     "@sharadox/library-build-web-library": "^0.3.2",
     "@sharadox/prettier-configuration-web-library": "^0.1.4",
