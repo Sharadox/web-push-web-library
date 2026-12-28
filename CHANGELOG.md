@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/web-push-web-library`, newest first.
 
+## 0.1.1
+
+README: what the library needs at runtime.
+
 ## 0.1.0
 
 The first version. Server: VAPID keys (create, export, import as base64url) and ES256 tokens (create, verify, RFC
