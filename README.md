@@ -17,7 +17,7 @@ pnpm add @sharadox/web-push-web-library @sharadox/end-to-end-encryption-web-libr
 ```
 
 Its one runtime need, `@sharadox/end-to-end-encryption-web-library` (for base64url), is a **peer dependency**
-(`^0.5.0-development.28`: 0.5's development build and every 0.5 release): the library uses the application's own copy, so the application never
+(`^0.5.0`: every 0.5 release, no prerelease): the library uses the application's own copy, so the application never
 holds two (and needs no override to keep one). It runs wherever
 WebCrypto does: Node.js, browsers and service workers.
 
