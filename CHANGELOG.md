@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/web-push-web-library`, newest first.
 
+## 0.1.2
+
+@sharadox/end-to-end-encryption-web-library (base64url) is now a peer dependency (>=0.3.0), kept in devDependencies for the tests: the application's own copy is used, so an application on a newer version holds one copy without an override. Applications install it themselves.
+
 ## 0.1.1
 
 README: what the library needs at runtime.

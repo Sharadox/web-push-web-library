@@ -13,10 +13,12 @@ It runs wherever WebCrypto and `fetch` do: Node (the current LTS), Vercel functi
 ## Install
 
 ```sh
-pnpm add @sharadox/web-push-web-library
+pnpm add @sharadox/web-push-web-library @sharadox/end-to-end-encryption-web-library
 ```
 
-It has no runtime dependency but `@sharadox/end-to-end-encryption-web-library` (for base64url), and runs wherever
+Its one runtime need, `@sharadox/end-to-end-encryption-web-library` (for base64url), is a **peer dependency**
+(`>=0.3.0`): the library uses the application's own copy, whatever version from 0.3.0 it has, so the application never
+holds two (and needs no override to keep one). It runs wherever
 WebCrypto does: Node.js, browsers and service workers.
 
 ## How it fits together
