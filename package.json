@@ -1,6 +1,6 @@
 {
   "name": "@sharadox/web-push-web-library",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Web Push for any application: VAPID keys and signatures, aes128gcm payload encryption, sending, browser subscription and a service-worker notification helper, on WebCrypto.",
   "private": false,
   "license": "SEE LICENSE IN LICENSE.md",

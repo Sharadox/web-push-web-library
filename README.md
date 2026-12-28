@@ -16,6 +16,9 @@ It runs wherever WebCrypto and `fetch` do: Node (the current LTS), Vercel functi
 pnpm add @sharadox/web-push-web-library
 ```
 
+It has no runtime dependency but `@sharadox/end-to-end-encryption-web-library` (for base64url), and runs wherever
+WebCrypto does: Node.js, browsers and service workers.
+
 ## How it fits together
 
 1. **Once per application and environment**, create VAPID keys and store them as secrets (the private key is a secret;
