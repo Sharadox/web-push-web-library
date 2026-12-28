@@ -2,6 +2,11 @@
 
 What changed in each version of `@sharadox/web-push-web-library`, newest first.
 
+## 0.2.0
+
+The end-to-end-encryption-web-library peer is ^0.6.0 (anonymous former members and unverified items): an application
+moves to end-to-end-encryption-web-library 0.6 with it, so it still holds one copy.
+
 ## 0.1.3
 
 The end-to-end-encryption-web-library peer is ^0.5.0 (the tests install a released 0.5): it takes every 0.5 release and no prerelease, which >=0.3.0 allowed across minor versions, so an application holds one copy.
