@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/web-push-web-library`, newest first.
 
+## 0.2.1
+
+Documentation from its JSDoc: documentation.json, llms.txt and a short README, written by documentation-generate; a shorter agent guide.
+
 ## 0.2.0
 
 The end-to-end-encryption-web-library peer is ^0.6.0 (anonymous former members and unverified items): an application
