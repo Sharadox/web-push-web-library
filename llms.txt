@@ -1,37 +1,192 @@
-# web-push-web-library
+# @sharadox/web-push-web-library
 
 > Web Push for any application: VAPID keys and signatures, aes128gcm payload encryption, sending, browser subscription and a service-worker notification helper, on WebCrypto.
 
-This file describes the repository itself, for language models and agents.
+Full documentation: https://sharadox.com/en/documentation/web-push-web-library
 
-- Repository: https://github.com/Sharadox/web-push-web-library (Sharadox organization; main branch `index`, work on `<feature>.development` → `development` → `index`)
-- Package: @sharadox/web-push-web-library (public npm); every module its own path, `@sharadox/web-push-web-library/<module>`, types at `<module>/type`
-- Peer dependency: @sharadox/end-to-end-encryption-web-library ^0.6.0 (base64url; every 0.6 release, no prerelease): the application installs it and its one copy is used
-- Agents: AGENTS.md (purpose, layout, commands, rules, how its specialist agent works); the workspace guide is https://github.com/Sharadox/sharadox-tool/blob/index/AGENTS.md
-- Commands: pnpm install, pnpm test:unit, pnpm build, pnpm lint, pnpm type-check, pnpm verify
-- License: Sharadox Open Source License (Licença de Código Aberto Sharadox) 0.3.0; LICENSE.md links the binding Portuguese text (source/license/portuguese.md) and the English translation (source/license/english.md)
+Web Push for any application, generic and unbranded: VAPID keys and signatures (RFC 8292), `aes128gcm` payload
+encryption (RFC 8291 on RFC 8188), sending one notification with a typed result, a subscription shape check, browser
+helpers to ask permission and subscribe, and a service-worker helper that shows notifications and opens them.
 
-## Server
+All the cryptography is WebCrypto (ECDH P-256, HKDF-SHA-256, AES-128-GCM, ECDSA P-256 with SHA-256), never home-made
+and never the `web-push` package. The encryption is tested byte for byte against RFC 8291's own example (Section 5 and
+Appendix A), and VAPID tokens are tested by verifying their signatures.
 
-- vapid-key-create: createVapidKeys() → { publicKey, privateKey } base64url (65-byte point, 32-byte scalar)
-- vapid-key-export: exportVapidKeys(cryptoKeyPair) → VapidKeys
-- vapid-key-import: importVapidKeys(VapidKeys) → { privateKey: CryptoKey (sign only), publicKey: string }; checks sizes and that they are one pair
-- vapid-token-create: createVapidToken({ audience, subject, keys, lifetime?, now? }) → ES256 JWT { aud: origin, exp, sub } (RFC 8292)
-- vapid-token-verify: verifyVapidToken({ token, publicKey, now? }) → claims, or throws
-- payload-encrypt: encryptPayload({ payload, keys: { p256dh, auth } }) → aes128gcm body (RFC 8291/8188), MAXIMUM_PAYLOAD_SIZE 3993
-- payload-decrypt: decryptPayload({ body, keys: { publicKey, privateKey, authenticationSecret } }) → plaintext (tests)
-- subscription-check: checkSubscription(unknown) → { valid: true, subscription } | { valid: false, reason }
-- notification-send: sendNotification({ subscription, payload?, vapidKeys, subject, timeToLive? (86400), urgency? (normal), topic?, fetch?, now? }) → { kind: "sent" | "gone" (404/410: delete it) | "rate-limited" (retryAfter seconds | null) | "failed" (httpStatus, body) | "unreachable" (error) | "invalid" (reason) }
+It runs wherever WebCrypto and `fetch` do: Node (the current LTS), Vercel functions, browsers and service workers.
 
-## Browser and service worker
+## How it fits together
 
-- permission-read: readNotificationPermission(scope?) → "granted" | "denied" | "default" | "unsupported"
-- permission-request: requestNotificationPermission(scope?) → the same, after asking
-- push-subscribe: subscribePush({ registration, vapidPublicKey }) → WebPushSubscription (reuses a same-key subscription)
-- push-unsubscribe: unsubscribePush(registration) → old endpoint | null
-- push-listen: listenToPush(self, { fallbackTitle?, icon?, badge?, format? }): shows { title, body, url, tag } payloads, or format(data) → { title, body? } | null worded on the device (url and tag still from the payload); a click focuses or opens url (same origin only)
-- notification-payload-read: readNotificationPayload(text) → { title, body?, url?, tag? } | null
+1. **Once per application and environment**, create VAPID keys and store them as secrets (the private key is a secret;
+   the public key is not):
 
-## Guarantees
+   ```ts
+   import { createVapidKeys } from "@sharadox/web-push-web-library/vapid-key-create";
+   const { publicKey, privateKey } = await createVapidKeys();
+   ```
 
-- WebCrypto only; tested byte for byte against RFC 8291's example (Section 5, Appendix A); VAPID tokens tested by signature verification; no network in tests (injectable fetch).
+2. **The service worker** shows what arrives:
+
+   ```ts
+   // service-worker.ts
+   import { listenToPush } from "@sharadox/web-push-web-library/push-listen";
+   declare const self: ServiceWorkerGlobalScope;
+   listenToPush(self, { fallbackTitle: "New Reminder", icon: "/icon-192.png", badge: "/badge.png" });
+   ```
+
+3. **The page** asks, from a click, and subscribes; the server stores the subscription:
+
+   ```ts
+   import { requestNotificationPermission } from "@sharadox/web-push-web-library/permission-request";
+   import { subscribePush } from "@sharadox/web-push-web-library/push-subscribe";
+
+   if ((await requestNotificationPermission()) === "granted") {
+     const registration = await navigator.serviceWorker.ready;
+     const subscription = await subscribePush({ registration, vapidPublicKey });
+     await fetch("/api/push-subscription/add", { method: "POST", body: JSON.stringify(subscription) });
+   }
+   ```
+
+   ```ts
+   // the route that receives it
+   import { checkSubscription } from "@sharadox/web-push-web-library/subscription-check";
+   const check = checkSubscription(await request.json());
+   if (!check.valid) return Response.json({ error: check.reason }, { status: 400 });
+   ```
+
+4. **The server** sends, and deletes subscriptions that are gone:
+
+   ```ts
+   import { importVapidKeys } from "@sharadox/web-push-web-library/vapid-key-import";
+   import { sendNotification } from "@sharadox/web-push-web-library/notification-send";
+
+   const vapidKeys = await importVapidKeys({ publicKey, privateKey }); // once, at start
+   const result = await sendNotification({
+     subscription,
+     payload: { title: "Dentist", body: "In 10 minutes", url: "/en/event/1", tag: "event-1" },
+     vapidKeys,
+     subject: "mailto:contact@example.com",
+     timeToLive: 600,
+     urgency: "high",
+     topic: "event-1",
+   });
+   if (result.kind === "gone") await deleteSubscription(subscription.endpoint);
+   if (result.kind === "rate-limited") await retryLater(result.retryAfter ?? 60);
+   ```
+
+## Privacy
+
+Push messages are end-to-end encrypted between the application server and the browser: the push service (Google,
+Mozilla, Apple) carries them without being able to read them. Keep what goes in a payload to what the notification shows.
+
+## Install
+
+```sh
+pnpm add @sharadox/web-push-web-library
+```
+
+## API
+
+Each export in a line: its signature and the first sentence of its JSDoc. Its properties, examples and the rest of its words: https://sharadox.com/en/documentation/web-push-web-library.
+
+### `@sharadox/web-push-web-library/byte-decode`
+
+- `decodeBytes(text: string): Uint8Array<ArrayBuffer>`: Base64url text (no padding) to bytes on their own `ArrayBuffer`, the form WebCrypto's types take.
+
+### `@sharadox/web-push-web-library/content-key-derive`
+
+- `deriveContentKey(properties: ContentKeyDeriveOptions): Promise<ContentKey>`: Derives a Web Push message's content encryption key and nonce with WebCrypto's HKDF (SHA-256): RFC 8291, Section 3.4, first combining the ECDH secret with the authentication secret (`"WebPush: info" || 0x00 || ua_public || as_public`), then RFC 8188's key and nonce from the salt.
+- `interface ContentKeyDeriveOptions`
+- `interface ContentKey`
+
+### `@sharadox/web-push-web-library/notification-payload-read`
+
+- `readNotificationPayload(text: string | null): PushNotificationPayload | null`: Reads a push message's text as a `{ title, body, url, tag }` notification: null when it is not JSON, has no title, or has a field that is not text.
+- `interface PushNotificationPayload`: The JSON a server sends for `listenToPush` to show: the notification's title and text, the address a click opens, and a tag (a newer notification with the same tag replaces the older one).
+
+### `@sharadox/web-push-web-library/notification-send`
+
+- `sendNotification(properties: NotificationSendOptions): Promise<NotificationSendResult>`: Sends one push message to one subscription (RFC 8030), encrypted with `aes128gcm` (RFC 8291) and signed with VAPID (RFC 8292), and says what happened.
+- `type PushUrgency = "very-low" | "low" | "normal" | "high"`: How soon the push service should deliver (RFC 8030, Section 5.3): lower urgencies save the device's battery.
+- `interface NotificationSendOptions`
+- `type NotificationSendResult = { kind: "sent"; httpStatus: number } | { kind: "gone"; httpStatus: 404 | 410 } | { kind: "rate-limited"; httpStatus: 429; retryAfter: number | null } | { kind: …`: What happened to one send.
+
+### `@sharadox/web-push-web-library/p-256-private-key-import`
+
+- `importP256PrivateKey(properties: P256PrivateKeyImportOptions): Promise<CryptoKey>`: Imports a P-256 private key, never extractable, from its raw parts (the uncompressed public point and the 32-byte scalar), the way Web Push stores them.
+- `interface P256PrivateKeyImportOptions`
+
+### `@sharadox/web-push-web-library/payload-decrypt`
+
+- `decryptPayload(properties: PayloadDecryptOptions): Promise<Uint8Array<ArrayBufferLike>>`: Opens a single-record `aes128gcm` push message as the user agent would (RFC 8291, RFC 8188).
+- `interface PayloadDecryptOptions`
+
+### `@sharadox/web-push-web-library/payload-encrypt`
+
+- `MAXIMUM_PAYLOAD_SIZE: number`: The largest payload every push service must accept (RFC 8291, Section 4): a 4096-byte message less its 86-byte header, the 16-byte authentication tag and the padding delimiter.
+- `encryptPayload(properties: PayloadEncryptOptions): Promise<Uint8Array<ArrayBuffer>>`: Encrypts a push message for one subscription with the `aes128gcm` content coding (RFC 8291 on RFC 8188), all in WebCrypto: a one-time ECDH P-256 key, HKDF-SHA-256 and AES-128-GCM, in one record of 4096 bytes.
+- `interface PayloadEncryptOptions`
+
+### `@sharadox/web-push-web-library/permission-read`
+
+- `readNotificationPermission(scope?: PushPermissionScope): PushPermission`: Reads whether this browser may show push notifications, without asking: `granted`, `denied`, `default` (not asked yet), or `unsupported` where notifications, push or service workers are missing (an iPhone's Safari outside a home screen application, for example).
+- `type PushPermission = NotificationPermission | "unsupported"`: Whether this browser may show push notifications: the browser's answer, or `unsupported` where push cannot work.
+- `interface PushPermissionScope`: The globals push needs (`globalThis` in a browser), for tests to pass their own.
+
+### `@sharadox/web-push-web-library/permission-request`
+
+- `requestNotificationPermission(scope?: PushPermissionScope): Promise<PushPermission>`: Asks the person to allow notifications, and gives their answer (`unsupported` without asking where push cannot work).
+
+### `@sharadox/web-push-web-library/point-check`
+
+- `UNCOMPRESSED_POINT_SIZE: 65`: The size of an uncompressed P-256 point (X9.62): the byte 0x04, then x and y, 32 bytes each.
+- `isUncompressedPoint(bytes: Uint8Array): boolean`: Whether bytes have the form of an uncompressed P-256 point, the form Web Push uses for every public key (a subscription's `p256dh`, a VAPID public key).
+
+### `@sharadox/web-push-web-library/push-listen`
+
+- `listenToPush(scope: PushListenScope, options?: PushListenOptions): void`: Makes a service worker show push notifications: each push's JSON payload `{ title, body, url, tag }` becomes a notification (the fallback title when it has none), and a click closes it, then focuses a window already on its `url` or opens one.
+- `interface PushWindowClient`: An open window of the application, as a service worker's `clients.matchAll` gives it.
+- `interface PushListenEvent`: The part of a push event the listener reads.
+- `interface NotificationClickListenEvent`: The part of a notification click event the listener reads.
+- `interface PushListenScope`: The part of a service worker's global scope (`self`) the listener uses, written out so the library needs no WebWorker types: pass `self` as it is.
+- `interface PushListenOptions`
+- `interface PushNotificationText`: What `format` gives: the notification's title and text.
+
+### `@sharadox/web-push-web-library/push-subscribe`
+
+- `subscribePush(properties: PushSubscribeOptions): Promise<WebPushSubscription>`: Subscribes this browser to push through a service worker's registration with the application's VAPID public key (visible notifications only, as browsers require), and gives the subscription to send to the server.
+- `interface PushSubscribeOptions`
+
+### `@sharadox/web-push-web-library/push-unsubscribe`
+
+- `unsubscribePush(registration: ServiceWorkerRegistration): Promise<string | null>`: Unsubscribes this browser from push, and gives the endpoint it had (for the server to delete), or null when there was no subscription.
+
+### `@sharadox/web-push-web-library/subscription-check`
+
+- `checkSubscription(value: unknown): SubscriptionCheck`: Checks that a value (what a browser posted, or a stored row) has the shape of a push subscription before it is stored or used: an https endpoint, a 65-byte uncompressed `p256dh` and a 16-byte `auth`, both base64url.
+- `interface WebPushSubscription`: What a server keeps of a browser's push subscription: `PushSubscription.toJSON()`, checked.
+- `type SubscriptionCheck = { valid: true; subscription: WebPushSubscription } | { valid: false; reason: string }`
+
+### `@sharadox/web-push-web-library/vapid-key-create`
+
+- `createVapidKeys(): Promise<VapidKeys>`: Creates a new VAPID key pair (ECDSA on P-256, RFC 8292) with WebCrypto, as base64url text.
+- `interface VapidKeys`: A VAPID key pair as text, the way it is stored (a credentials snapshot, an environment variable) and the way the `web-push` package and most push tutorials write it.
+
+### `@sharadox/web-push-web-library/vapid-key-export`
+
+- `exportVapidKeys(pair: CryptoKeyPair): Promise<VapidKeys>`: Writes an extractable P-256 key pair as VAPID text: the raw uncompressed public point and the private scalar `d`, both base64url.
+
+### `@sharadox/web-push-web-library/vapid-key-import`
+
+- `importVapidKeys(keys: VapidKeys): Promise<VapidKeyPair>`: Reads VAPID keys from their base64url text into a signing key, checking their sizes and that the two halves are one pair (a test signature), so a wrong secret fails at start-up rather than at every push service.
+- `interface VapidKeyPair`: VAPID keys ready to sign with: what `importVapidKeys` gives and what signing and sending take.
+
+### `@sharadox/web-push-web-library/vapid-token-create`
+
+- `createVapidToken(properties: VapidTokenCreateOptions): Promise<string>`: Signs a VAPID token (RFC 8292): a JWT `{ aud, exp, sub }` signed with ES256 by WebCrypto, for one push service's origin.
+- `interface VapidTokenCreateOptions`
+- `interface VapidClaims`: A VAPID token's claims (RFC 8292, Section 2).
+
+### `@sharadox/web-push-web-library/vapid-token-verify`
+
+- `verifyVapidToken(properties: VapidTokenVerifyOptions): Promise<VapidClaims>`: Checks a VAPID token the way a push service does: an ES256 JWT whose signature matches the public key, with string `aud` and `sub` and an `exp` still ahead.
+- `interface VapidTokenVerifyOptions`

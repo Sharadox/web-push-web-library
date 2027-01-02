@@ -1,0 +1,1120 @@
+{
+  "name": "@sharadox/web-push-web-library",
+  "description": "Web Push for any application: VAPID keys and signatures, aes128gcm payload encryption, sending, browser subscription and a service-worker notification helper, on WebCrypto.",
+  "homepage": "https://sharadox.com/en/documentation/web-push-web-library",
+  "install": "pnpm add @sharadox/web-push-web-library",
+  "guide": "Web Push for any application, generic and unbranded: VAPID keys and signatures (RFC 8292), `aes128gcm` payload\nencryption (RFC 8291 on RFC 8188), sending one notification with a typed result, a subscription shape check, browser\nhelpers to ask permission and subscribe, and a service-worker helper that shows notifications and opens them.\n\nAll the cryptography is WebCrypto (ECDH P-256, HKDF-SHA-256, AES-128-GCM, ECDSA P-256 with SHA-256), never home-made\nand never the `web-push` package. The encryption is tested byte for byte against RFC 8291's own example (Section 5 and\nAppendix A), and VAPID tokens are tested by verifying their signatures.\n\nIt runs wherever WebCrypto and `fetch` do: Node (the current LTS), Vercel functions, browsers and service workers.\n\n## How it fits together\n\n1. **Once per application and environment**, create VAPID keys and store them as secrets (the private key is a secret;\n   the public key is not):\n\n   ```ts\n   import { createVapidKeys } from \"@sharadox/web-push-web-library/vapid-key-create\";\n   const { publicKey, privateKey } = await createVapidKeys();\n   ```\n\n2. **The service worker** shows what arrives:\n\n   ```ts\n   // service-worker.ts\n   import { listenToPush } from \"@sharadox/web-push-web-library/push-listen\";\n   declare const self: ServiceWorkerGlobalScope;\n   listenToPush(self, { fallbackTitle: \"New Reminder\", icon: \"/icon-192.png\", badge: \"/badge.png\" });\n   ```\n\n3. **The page** asks, from a click, and subscribes; the server stores the subscription:\n\n   ```ts\n   import { requestNotificationPermission } from \"@sharadox/web-push-web-library/permission-request\";\n   import { subscribePush } from \"@sharadox/web-push-web-library/push-subscribe\";\n\n   if ((await requestNotificationPermission()) === \"granted\") {\n     const registration = await navigator.serviceWorker.ready;\n     const subscription = await subscribePush({ registration, vapidPublicKey });\n     await fetch(\"/api/push-subscription/add\", { method: \"POST\", body: JSON.stringify(subscription) });\n   }\n   ```\n\n   ```ts\n   // the route that receives it\n   import { checkSubscription } from \"@sharadox/web-push-web-library/subscription-check\";\n   const check = checkSubscription(await request.json());\n   if (!check.valid) return Response.json({ error: check.reason }, { status: 400 });\n   ```\n\n4. **The server** sends, and deletes subscriptions that are gone:\n\n   ```ts\n   import { importVapidKeys } from \"@sharadox/web-push-web-library/vapid-key-import\";\n   import { sendNotification } from \"@sharadox/web-push-web-library/notification-send\";\n\n   const vapidKeys = await importVapidKeys({ publicKey, privateKey }); // once, at start\n   const result = await sendNotification({\n     subscription,\n     payload: { title: \"Dentist\", body: \"In 10 minutes\", url: \"/en/event/1\", tag: \"event-1\" },\n     vapidKeys,\n     subject: \"mailto:contact@example.com\",\n     timeToLive: 600,\n     urgency: \"high\",\n     topic: \"event-1\",\n   });\n   if (result.kind === \"gone\") await deleteSubscription(subscription.endpoint);\n   if (result.kind === \"rate-limited\") await retryLater(result.retryAfter ?? 60);\n   ```\n\n## Privacy\n\nPush messages are end-to-end encrypted between the application server and the browser: the push service (Google,\nMozilla, Apple) carries them without being able to read them. Keep what goes in a payload to what the notification shows.",
+  "modules": [
+    {
+      "name": "byte-decode",
+      "summary": "",
+      "exports": [
+        {
+          "name": "decodeBytes",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/byte-decode",
+          "signatures": ["decodeBytes(text: string): Uint8Array<ArrayBuffer>"],
+          "summary": "Base64url text (no padding) to bytes on their own `ArrayBuffer`, the form WebCrypto's types take. Refuses\nanything that is not base64url.",
+          "examples": [
+            "import { decodeBytes } from \"@sharadox/web-push-web-library/byte-decode\";\nawait crypto.subtle.importKey(\"raw\", decodeBytes(vapidPublicKey), { name: \"ECDSA\", namedCurve: \"P-256\" }, false, [\"verify\"]);"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "content-key-derive",
+      "summary": "",
+      "exports": [
+        {
+          "name": "deriveContentKey",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/content-key-derive",
+          "signatures": ["deriveContentKey(properties: ContentKeyDeriveOptions): Promise<ContentKey>"],
+          "summary": "Derives a Web Push message's content encryption key and nonce with WebCrypto's HKDF (SHA-256): RFC 8291, Section\n3.4, first combining the ECDH secret with the authentication secret (`\"WebPush: info\" || 0x00 || ua_public ||\nas_public`), then RFC 8188's key and nonce from the salt. The same for sending and receiving.",
+          "examples": [
+            "const { key, nonce } = await deriveContentKey({\n  sharedSecret,\n  authenticationSecret,\n  userAgentPublicKey,\n  applicationServerPublicKey,\n  salt,\n});"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "ContentKeyDeriveOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/content-key-derive/type",
+          "signatures": ["interface ContentKeyDeriveOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "sharedSecret",
+              "type": "Uint8Array<ArrayBuffer>",
+              "optional": false,
+              "summary": "The ECDH secret between the user agent's and the application server's keys.",
+              "default": ""
+            },
+            {
+              "name": "authenticationSecret",
+              "type": "Uint8Array<ArrayBuffer>",
+              "optional": false,
+              "summary": "The subscription's `auth`, 16 bytes.",
+              "default": ""
+            },
+            {
+              "name": "userAgentPublicKey",
+              "type": "Uint8Array<ArrayBuffer>",
+              "optional": false,
+              "summary": "The subscription's `p256dh`, the uncompressed point.",
+              "default": ""
+            },
+            {
+              "name": "applicationServerPublicKey",
+              "type": "Uint8Array<ArrayBuffer>",
+              "optional": false,
+              "summary": "The application server's one-time ECDH public key, the uncompressed point.",
+              "default": ""
+            },
+            {
+              "name": "salt",
+              "type": "Uint8Array<ArrayBuffer>",
+              "optional": false,
+              "summary": "The message's salt, 16 bytes.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "ContentKey",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/content-key-derive/type",
+          "signatures": ["interface ContentKey"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "key",
+              "type": "CryptoKey",
+              "optional": false,
+              "summary": "The content encryption key (CEK), for AES-128-GCM.",
+              "default": ""
+            },
+            {
+              "name": "nonce",
+              "type": "Uint8Array<ArrayBuffer>",
+              "optional": false,
+              "summary": "The nonce of the message's only record, 12 bytes.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "notification-payload-read",
+      "summary": "",
+      "exports": [
+        {
+          "name": "readNotificationPayload",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/notification-payload-read",
+          "signatures": ["readNotificationPayload(text: string | null): PushNotificationPayload | null"],
+          "summary": "Reads a push message's text as a `{ title, body, url, tag }` notification: null when it is not JSON, has no\ntitle, or has a field that is not text. Other fields are left out.",
+          "examples": [
+            "import { readNotificationPayload } from \"@sharadox/web-push-web-library/notification-payload-read\";\nreadNotificationPayload('{\"title\":\"Dentist\",\"url\":\"/en/event/1\"}'); // { title: \"Dentist\", url: \"/en/event/1\" }"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PushNotificationPayload",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/notification-payload-read/type",
+          "signatures": ["interface PushNotificationPayload"],
+          "summary": "The JSON a server sends for `listenToPush` to show: the notification's title and text, the address a click opens,\nand a tag (a newer notification with the same tag replaces the older one).",
+          "examples": [],
+          "members": [
+            {
+              "name": "title",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "url",
+              "type": "string",
+              "optional": true,
+              "summary": "An address of the application (absolute, or relative to its scope) that a click opens or focuses.",
+              "default": ""
+            },
+            {
+              "name": "tag",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "notification-send",
+      "summary": "",
+      "exports": [
+        {
+          "name": "sendNotification",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/notification-send",
+          "signatures": ["sendNotification(properties: NotificationSendOptions): Promise<NotificationSendResult>"],
+          "summary": "Sends one push message to one subscription (RFC 8030), encrypted with `aes128gcm` (RFC 8291) and signed with VAPID\n(RFC 8292), and says what happened. Never throws for what the push service or the network does, only for options\nthat are wrong (a TTL, an urgency, a topic, a payload over 3993 bytes, VAPID keys that are not one pair).",
+          "examples": [
+            "import { sendNotification } from \"@sharadox/web-push-web-library/notification-send\";\nconst result = await sendNotification({\n  subscription: row.subscription,\n  payload: { title: \"Dentist\", body: \"In 10 minutes\", url: \"/en/event/1\", tag: \"event-1\" },\n  vapidKeys,\n  subject: \"mailto:contact@example.com\",\n  timeToLive: 600,\n  urgency: \"high\",\n});\nif (result.kind === \"gone\") await deleteSubscription(row.id);"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PushUrgency",
+          "kind": "type",
+          "import": "@sharadox/web-push-web-library/notification-send/type",
+          "signatures": ["type PushUrgency = \"very-low\" | \"low\" | \"normal\" | \"high\""],
+          "summary": "How soon the push service should deliver (RFC 8030, Section 5.3): lower urgencies save the device's battery.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "NotificationSendOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/notification-send/type",
+          "signatures": ["interface NotificationSendOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "subscription",
+              "type": "unknown",
+              "optional": false,
+              "summary": "The subscription as stored (checked again here): `PushSubscription.toJSON()`.",
+              "default": ""
+            },
+            {
+              "name": "payload",
+              "type": "string | PushNotificationPayload | Uint8Array<ArrayBufferLike>",
+              "optional": true,
+              "summary": "A notification for `listenToPush` (sent as JSON), any text, or bytes. Leave it out to send a push with no data.",
+              "default": ""
+            },
+            {
+              "name": "vapidKeys",
+              "type": "VapidKeys | VapidKeyPair",
+              "optional": false,
+              "summary": "The application's VAPID keys: as text (imported for each send) or already imported (`importVapidKeys`).",
+              "default": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "optional": false,
+              "summary": "Who the push service can reach about this sender: a `mailto:` or `https:` address.",
+              "default": ""
+            },
+            {
+              "name": "timeToLive",
+              "type": "number",
+              "optional": true,
+              "summary": "Seconds the push service keeps the message for a device that is offline (the `TTL` header). Defaults to a day.",
+              "default": ""
+            },
+            {
+              "name": "urgency",
+              "type": "PushUrgency",
+              "optional": true,
+              "summary": "Defaults to `normal`.",
+              "default": ""
+            },
+            {
+              "name": "topic",
+              "type": "string",
+              "optional": true,
+              "summary": "A name (1 to 32 base64url characters) under which a newer message replaces one still waiting (the `Topic` header).",
+              "default": ""
+            },
+            {
+              "name": "fetch",
+              "type": "{ (input: RequestInfo | URL, init?: RequestInit): Promise<Response>; (input: string | Request | URL, init?: RequestInit): Promise<Response> }",
+              "optional": true,
+              "summary": "The `fetch` to send with, for tests. Defaults to the global one.",
+              "default": ""
+            },
+            {
+              "name": "now",
+              "type": "Date",
+              "optional": true,
+              "summary": "The time the VAPID token is signed at. Defaults to now.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "NotificationSendResult",
+          "kind": "type",
+          "import": "@sharadox/web-push-web-library/notification-send/type",
+          "signatures": [
+            "type NotificationSendResult = { kind: \"sent\"; httpStatus: number } | { kind: \"gone\"; httpStatus: 404 | 410 } | { kind: \"rate-limited\"; httpStatus: 429; retryAfter: number | null } | { kind: …"
+          ],
+          "summary": "What happened to one send. `gone`: the subscription no longer exists (404 or 410), so delete it. `rate-limited`:\ntry again after `retryAfter` seconds (null when the push service gave no usable time). `failed`: any other answer,\nwith its text. `unreachable`: no answer at all. `invalid`: the stored subscription has the wrong shape, nothing\nwas sent.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "p-256-private-key-import",
+      "summary": "",
+      "exports": [
+        {
+          "name": "importP256PrivateKey",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/p-256-private-key-import",
+          "signatures": ["importP256PrivateKey(properties: P256PrivateKeyImportOptions): Promise<CryptoKey>"],
+          "summary": "Imports a P-256 private key, never extractable, from its raw parts (the uncompressed public point and the 32-byte\nscalar), the way Web Push stores them. WebCrypto has no raw import for private keys, so it goes through a JSON Web\nKey.",
+          "examples": [
+            "const key = await importP256PrivateKey({\n  publicKey,\n  privateKey,\n  algorithm: { name: \"ECDSA\", namedCurve: \"P-256\" },\n  usages: [\"sign\"],\n});"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "P256PrivateKeyImportOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/p-256-private-key-import/type",
+          "signatures": ["interface P256PrivateKeyImportOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "publicKey",
+              "type": "Uint8Array",
+              "optional": false,
+              "summary": "The uncompressed public point, 65 bytes.",
+              "default": ""
+            },
+            {
+              "name": "privateKey",
+              "type": "Uint8Array",
+              "optional": false,
+              "summary": "The private scalar `d`, 32 bytes.",
+              "default": ""
+            },
+            {
+              "name": "algorithm",
+              "type": "EcKeyImportParams",
+              "optional": false,
+              "summary": "`{ name: \"ECDSA\", namedCurve: \"P-256\" }` to sign, `{ name: \"ECDH\", namedCurve: \"P-256\" }` to agree a secret.",
+              "default": ""
+            },
+            {
+              "name": "usages",
+              "type": "KeyUsage[]",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "payload-decrypt",
+      "summary": "",
+      "exports": [
+        {
+          "name": "decryptPayload",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/payload-decrypt",
+          "signatures": ["decryptPayload(properties: PayloadDecryptOptions): Promise<Uint8Array<ArrayBufferLike>>"],
+          "summary": "Opens a single-record `aes128gcm` push message as the user agent would (RFC 8291, RFC 8188). Browsers do this\nthemselves; it is here for tests and test push services, to check what an application sends.",
+          "examples": [
+            "import { decryptPayload } from \"@sharadox/web-push-web-library/payload-decrypt\";\nconst text = new TextDecoder().decode(await decryptPayload({ body, keys: testUserAgentKeys }));"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PayloadDecryptOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/payload-decrypt/type",
+          "signatures": ["interface PayloadDecryptOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "body",
+              "type": "Uint8Array",
+              "optional": false,
+              "summary": "The whole `aes128gcm` message: header, then the one record.",
+              "default": ""
+            },
+            {
+              "name": "keys",
+              "type": "{ publicKey: string; privateKey: string; authenticationSecret: string }",
+              "optional": false,
+              "summary": "The user agent's subscription keys, base64url: its ECDH key pair and the authentication secret.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "payload-encrypt",
+      "summary": "",
+      "exports": [
+        {
+          "name": "MAXIMUM_PAYLOAD_SIZE",
+          "kind": "constant",
+          "import": "@sharadox/web-push-web-library/payload-encrypt",
+          "signatures": ["MAXIMUM_PAYLOAD_SIZE: number"],
+          "summary": "The largest payload every push service must accept (RFC 8291, Section 4): a 4096-byte message less its 86-byte\nheader, the 16-byte authentication tag and the padding delimiter.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "encryptPayload",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/payload-encrypt",
+          "signatures": ["encryptPayload(properties: PayloadEncryptOptions): Promise<Uint8Array<ArrayBuffer>>"],
+          "summary": "Encrypts a push message for one subscription with the `aes128gcm` content coding (RFC 8291 on RFC 8188), all in\nWebCrypto: a one-time ECDH P-256 key, HKDF-SHA-256 and AES-128-GCM, in one record of 4096 bytes. Gives the whole\nrequest body: the header (salt, record size, the one-time public key), then the ciphertext. `sendNotification` does\nthis itself.",
+          "examples": [
+            "import { encryptPayload } from \"@sharadox/web-push-web-library/payload-encrypt\";\nconst body = await encryptPayload({ payload: JSON.stringify({ title: \"Dentist\" }), keys: subscription.keys });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PayloadEncryptOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/payload-encrypt/type",
+          "signatures": ["interface PayloadEncryptOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "payload",
+              "type": "string | Uint8Array<ArrayBufferLike>",
+              "optional": false,
+              "summary": "The message: text (sent as UTF-8) or bytes, at most 3993 bytes.",
+              "default": ""
+            },
+            {
+              "name": "keys",
+              "type": "{ p256dh: string; auth: string }",
+              "optional": false,
+              "summary": "The subscription's keys, base64url: `p256dh` (65 bytes) and `auth` (16 bytes).",
+              "default": ""
+            },
+            {
+              "name": "salt",
+              "type": "Uint8Array<ArrayBufferLike>",
+              "optional": true,
+              "summary": "Only for tests against fixed vectors: the 16-byte salt. Leave it out: a new random one is drawn.",
+              "default": ""
+            },
+            {
+              "name": "ephemeralKeys",
+              "type": "{ publicKey: string; privateKey: string }",
+              "optional": true,
+              "summary": "Only for tests against fixed vectors: the application server's ECDH key pair, base64url. Leave it out: a new\none is made for every message, as RFC 8291 requires.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "permission-read",
+      "summary": "",
+      "exports": [
+        {
+          "name": "readNotificationPermission",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/permission-read",
+          "signatures": ["readNotificationPermission(scope?: PushPermissionScope): PushPermission"],
+          "summary": "Reads whether this browser may show push notifications, without asking: `granted`, `denied`, `default` (not asked\nyet), or `unsupported` where notifications, push or service workers are missing (an iPhone's Safari outside a home\nscreen application, for example).",
+          "examples": [
+            "import { readNotificationPermission } from \"@sharadox/web-push-web-library/permission-read\";\nif (readNotificationPermission() === \"default\") showEnableButton();"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PushPermission",
+          "kind": "type",
+          "import": "@sharadox/web-push-web-library/permission-read/type",
+          "signatures": ["type PushPermission = NotificationPermission | \"unsupported\""],
+          "summary": "Whether this browser may show push notifications: the browser's answer, or `unsupported` where push cannot work.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PushPermissionScope",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/permission-read/type",
+          "signatures": ["interface PushPermissionScope"],
+          "summary": "The globals push needs (`globalThis` in a browser), for tests to pass their own.",
+          "examples": [],
+          "members": [
+            {
+              "name": "Notification",
+              "type": "{ permission: NotificationPermission; requestPermission?: () => Promise<NotificationPermission> }",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "PushManager",
+              "type": "unknown",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "navigator",
+              "type": "{ serviceWorker?: unknown }",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "permission-request",
+      "summary": "",
+      "exports": [
+        {
+          "name": "requestNotificationPermission",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/permission-request",
+          "signatures": ["requestNotificationPermission(scope?: PushPermissionScope): Promise<PushPermission>"],
+          "summary": "Asks the person to allow notifications, and gives their answer (`unsupported` without asking where push cannot\nwork). Browsers only ask from a click, so call it from one.",
+          "examples": [
+            "import { requestNotificationPermission } from \"@sharadox/web-push-web-library/permission-request\";\nbutton.onclick = async () => {\n  if ((await requestNotificationPermission()) === \"granted\") await subscribe();\n};"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "point-check",
+      "summary": "",
+      "exports": [
+        {
+          "name": "UNCOMPRESSED_POINT_SIZE",
+          "kind": "constant",
+          "import": "@sharadox/web-push-web-library/point-check",
+          "signatures": ["UNCOMPRESSED_POINT_SIZE: 65"],
+          "summary": "The size of an uncompressed P-256 point (X9.62): the byte 0x04, then x and y, 32 bytes each.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "isUncompressedPoint",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/point-check",
+          "signatures": ["isUncompressedPoint(bytes: Uint8Array): boolean"],
+          "summary": "Whether bytes have the form of an uncompressed P-256 point, the form Web Push uses for every public key (a\nsubscription's `p256dh`, a VAPID public key). Whether the point is on the curve is WebCrypto's to check when it\nimports it.",
+          "examples": ["isUncompressedPoint(decodeBytes(subscription.keys.p256dh)); // true"],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "push-listen",
+      "summary": "",
+      "exports": [
+        {
+          "name": "listenToPush",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/push-listen",
+          "signatures": ["listenToPush(scope: PushListenScope, options?: PushListenOptions): void"],
+          "summary": "Makes a service worker show push notifications: each push's JSON payload `{ title, body, url, tag }` becomes a\nnotification (the fallback title when it has none), and a click closes it, then focuses a window already on its\n`url` or opens one. Addresses of other sites are never opened. `format` words it on the device instead, from any\nJSON the server sent (a time in the device's own zone, say). Call it once at the top of the service worker.",
+          "examples": [
+            "// service-worker.ts\nimport { listenToPush } from \"@sharadox/web-push-web-library/push-listen\";\ndeclare const self: ServiceWorkerGlobalScope;\nlistenToPush(self, { fallbackTitle: \"New Reminder\", icon: \"/icon-192.png\" });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PushWindowClient",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-listen/type",
+          "signatures": ["interface PushWindowClient"],
+          "summary": "An open window of the application, as a service worker's `clients.matchAll` gives it.",
+          "examples": [],
+          "members": [
+            {
+              "name": "url",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "focus",
+              "type": "(): Promise<unknown>",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "PushListenEvent",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-listen/type",
+          "signatures": ["interface PushListenEvent"],
+          "summary": "The part of a push event the listener reads.",
+          "examples": [],
+          "members": [
+            {
+              "name": "data",
+              "type": "{ text: any } | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "waitUntil",
+              "type": "(promise: Promise<unknown>): void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "NotificationClickListenEvent",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-listen/type",
+          "signatures": ["interface NotificationClickListenEvent"],
+          "summary": "The part of a notification click event the listener reads.",
+          "examples": [],
+          "members": [
+            {
+              "name": "notification",
+              "type": "{ data: unknown; close: any }",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "waitUntil",
+              "type": "(promise: Promise<unknown>): void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "PushListenScope",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-listen/type",
+          "signatures": ["interface PushListenScope"],
+          "summary": "The part of a service worker's global scope (`self`) the listener uses, written out so the library needs no\nWebWorker types: pass `self` as it is.",
+          "examples": [],
+          "members": [
+            {
+              "name": "addEventListener",
+              "type": "(type: \"push\", listener: (event: PushListenEvent) => void): void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "registration",
+              "type": "{ scope: string; showNotification: any }",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "clients",
+              "type": "{ matchAll: any; openWindow: any }",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "PushListenOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-listen/type",
+          "signatures": ["interface PushListenOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "fallbackTitle",
+              "type": "string",
+              "optional": true,
+              "summary": "The title shown when a push has no readable payload (a push must always show something). Defaults to \"New Notification\".",
+              "default": ""
+            },
+            {
+              "name": "icon",
+              "type": "string",
+              "optional": true,
+              "summary": "The notification's icon address.",
+              "default": ""
+            },
+            {
+              "name": "badge",
+              "type": "string",
+              "optional": true,
+              "summary": "The small monochrome badge address (Android's status bar).",
+              "default": ""
+            },
+            {
+              "name": "format",
+              "type": "(data: Record<string, unknown>) => PushNotificationText | null",
+              "optional": true,
+              "summary": "Words the notification on the device from the payload's JSON object (its time in the device's own zone and\nlanguage, for example), so the server never has to: its title and body are shown, with the payload's `url` and\n`tag`. Answering null, or throwing, shows the payload's own `title` and `body` instead; an empty title, the\nfallback title.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "PushNotificationText",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-listen/type",
+          "signatures": ["interface PushNotificationText"],
+          "summary": "What `format` gives: the notification's title and text.",
+          "examples": [],
+          "members": [
+            {
+              "name": "title",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "push-subscribe",
+      "summary": "",
+      "exports": [
+        {
+          "name": "subscribePush",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/push-subscribe",
+          "signatures": ["subscribePush(properties: PushSubscribeOptions): Promise<WebPushSubscription>"],
+          "summary": "Subscribes this browser to push through a service worker's registration with the application's VAPID public key\n(visible notifications only, as browsers require), and gives the subscription to send to the server. A\nsubscription already made with the same key is kept; one made with another key is replaced. Ask for permission\nfirst (`requestNotificationPermission`).",
+          "examples": [
+            "import { subscribePush } from \"@sharadox/web-push-web-library/push-subscribe\";\nconst registration = await navigator.serviceWorker.ready;\nconst subscription = await subscribePush({ registration, vapidPublicKey });\nawait fetch(\"/api/push-subscription/add\", { method: \"POST\", body: JSON.stringify(subscription) });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "PushSubscribeOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/push-subscribe/type",
+          "signatures": ["interface PushSubscribeOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "registration",
+              "type": "ServiceWorkerRegistration",
+              "optional": false,
+              "summary": "The service worker's registration (`await navigator.serviceWorker.ready`).",
+              "default": ""
+            },
+            {
+              "name": "vapidPublicKey",
+              "type": "string",
+              "optional": false,
+              "summary": "The application's VAPID public key, base64url.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "push-unsubscribe",
+      "summary": "",
+      "exports": [
+        {
+          "name": "unsubscribePush",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/push-unsubscribe",
+          "signatures": ["unsubscribePush(registration: ServiceWorkerRegistration): Promise<string | null>"],
+          "summary": "Unsubscribes this browser from push, and gives the endpoint it had (for the server to delete), or null when there\nwas no subscription.",
+          "examples": [
+            "import { unsubscribePush } from \"@sharadox/web-push-web-library/push-unsubscribe\";\nconst endpoint = await unsubscribePush(await navigator.serviceWorker.ready);\nif (endpoint) await fetch(\"/api/push-subscription/delete\", { method: \"POST\", body: JSON.stringify({ endpoint }) });"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "subscription-check",
+      "summary": "",
+      "exports": [
+        {
+          "name": "checkSubscription",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/subscription-check",
+          "signatures": ["checkSubscription(value: unknown): SubscriptionCheck"],
+          "summary": "Checks that a value (what a browser posted, or a stored row) has the shape of a push subscription before it is\nstored or used: an https endpoint, a 65-byte uncompressed `p256dh` and a 16-byte `auth`, both base64url. Gives the\nsubscription with only those fields (keys without padding), or the reason it was refused.",
+          "examples": [
+            "import { checkSubscription } from \"@sharadox/web-push-web-library/subscription-check\";\nconst check = checkSubscription(await request.json());\nif (!check.valid) return Response.json({ error: check.reason }, { status: 400 });\nawait saveSubscription(check.subscription);"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "WebPushSubscription",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/subscription-check/type",
+          "signatures": ["interface WebPushSubscription"],
+          "summary": "What a server keeps of a browser's push subscription: `PushSubscription.toJSON()`, checked.",
+          "examples": [],
+          "members": [
+            {
+              "name": "endpoint",
+              "type": "string",
+              "optional": false,
+              "summary": "The push service's address for this browser, always https.",
+              "default": ""
+            },
+            {
+              "name": "expirationTime",
+              "type": "number | null",
+              "optional": false,
+              "summary": "When the push service will drop it, in milliseconds since 1970, or null when it said nothing.",
+              "default": ""
+            },
+            {
+              "name": "keys",
+              "type": "{ p256dh: string; auth: string }",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "SubscriptionCheck",
+          "kind": "type",
+          "import": "@sharadox/web-push-web-library/subscription-check/type",
+          "signatures": [
+            "type SubscriptionCheck = { valid: true; subscription: WebPushSubscription } | { valid: false; reason: string }"
+          ],
+          "summary": "",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vapid-key-create",
+      "summary": "",
+      "exports": [
+        {
+          "name": "createVapidKeys",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/vapid-key-create",
+          "signatures": ["createVapidKeys(): Promise<VapidKeys>"],
+          "summary": "Creates a new VAPID key pair (ECDSA on P-256, RFC 8292) with WebCrypto, as base64url text. Create one per\napplication and environment, store the private key as a secret, and give browsers the public key.",
+          "examples": [
+            "import { createVapidKeys } from \"@sharadox/web-push-web-library/vapid-key-create\";\nconst { publicKey, privateKey } = await createVapidKeys();"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "VapidKeys",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/vapid-key-create/type",
+          "signatures": ["interface VapidKeys"],
+          "summary": "A VAPID key pair as text, the way it is stored (a credentials snapshot, an environment variable) and the way the\n`web-push` package and most push tutorials write it.",
+          "examples": [],
+          "members": [
+            {
+              "name": "publicKey",
+              "type": "string",
+              "optional": false,
+              "summary": "The uncompressed P-256 public point, 65 bytes, base64url: the `applicationServerKey` browsers subscribe with.",
+              "default": ""
+            },
+            {
+              "name": "privateKey",
+              "type": "string",
+              "optional": false,
+              "summary": "The P-256 private scalar `d`, 32 bytes, base64url. A secret.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vapid-key-export",
+      "summary": "",
+      "exports": [
+        {
+          "name": "exportVapidKeys",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/vapid-key-export",
+          "signatures": ["exportVapidKeys(pair: CryptoKeyPair): Promise<VapidKeys>"],
+          "summary": "Writes an extractable P-256 key pair as VAPID text: the raw uncompressed public point and the private scalar `d`,\nboth base64url.",
+          "examples": [
+            "const pair = await crypto.subtle.generateKey({ name: \"ECDSA\", namedCurve: \"P-256\" }, true, [\"sign\", \"verify\"]);\nconst keys = await exportVapidKeys(pair); // { publicKey: \"BP4z…\", privateKey: \"yfWP…\" }"
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vapid-key-import",
+      "summary": "",
+      "exports": [
+        {
+          "name": "importVapidKeys",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/vapid-key-import",
+          "signatures": ["importVapidKeys(keys: VapidKeys): Promise<VapidKeyPair>"],
+          "summary": "Reads VAPID keys from their base64url text into a signing key, checking their sizes and that the two halves are one\npair (a test signature), so a wrong secret fails at start-up rather than at every push service. Import once and\nreuse the result.",
+          "examples": [
+            "import { importVapidKeys } from \"@sharadox/web-push-web-library/vapid-key-import\";\nconst vapidKeys = await importVapidKeys({\n  publicKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY!,\n  privateKey: process.env.WEB_PUSH_VAPID_PRIVATE_KEY!,\n});"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "VapidKeyPair",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/vapid-key-import/type",
+          "signatures": ["interface VapidKeyPair"],
+          "summary": "VAPID keys ready to sign with: what `importVapidKeys` gives and what signing and sending take.",
+          "examples": [],
+          "members": [
+            {
+              "name": "privateKey",
+              "type": "CryptoKey",
+              "optional": false,
+              "summary": "The ECDSA P-256 private key, usable only to sign, never extractable.",
+              "default": ""
+            },
+            {
+              "name": "publicKey",
+              "type": "string",
+              "optional": false,
+              "summary": "The public key as base64url, sent beside every token (`k=`).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vapid-token-create",
+      "summary": "",
+      "exports": [
+        {
+          "name": "createVapidToken",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/vapid-token-create",
+          "signatures": ["createVapidToken(properties: VapidTokenCreateOptions): Promise<string>"],
+          "summary": "Signs a VAPID token (RFC 8292): a JWT `{ aud, exp, sub }` signed with ES256 by WebCrypto, for one push service's\norigin. `sendNotification` makes one itself; this is for anything else that needs one.",
+          "examples": [
+            "import { createVapidToken } from \"@sharadox/web-push-web-library/vapid-token-create\";\nconst token = await createVapidToken({\n  audience: subscription.endpoint,\n  subject: \"mailto:contact@example.com\",\n  keys: vapidKeys,\n});\n// Authorization: vapid t=<token>, k=<vapidKeys.publicKey>"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "VapidTokenCreateOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/vapid-token-create/type",
+          "signatures": ["interface VapidTokenCreateOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "audience",
+              "type": "string",
+              "optional": false,
+              "summary": "The push service: a subscription's endpoint, or its origin. Only the origin goes in the token (`aud`).",
+              "default": ""
+            },
+            {
+              "name": "subject",
+              "type": "string",
+              "optional": false,
+              "summary": "Who the push service can reach about this sender (`sub`): a `mailto:` or `https:` address.",
+              "default": ""
+            },
+            {
+              "name": "keys",
+              "type": "VapidKeyPair",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lifetime",
+              "type": "number",
+              "optional": true,
+              "summary": "Seconds until the token expires, 1 to 86400 (RFC 8292's 24 hours). Defaults to 12 hours.",
+              "default": ""
+            },
+            {
+              "name": "now",
+              "type": "Date",
+              "optional": true,
+              "summary": "The time it is signed at. Defaults to now.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "VapidClaims",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/vapid-token-create/type",
+          "signatures": ["interface VapidClaims"],
+          "summary": "A VAPID token's claims (RFC 8292, Section 2).",
+          "examples": [],
+          "members": [
+            {
+              "name": "aud",
+              "type": "string",
+              "optional": false,
+              "summary": "The push service's origin.",
+              "default": ""
+            },
+            {
+              "name": "exp",
+              "type": "number",
+              "optional": false,
+              "summary": "When the token expires, in seconds since 1970.",
+              "default": ""
+            },
+            {
+              "name": "sub",
+              "type": "string",
+              "optional": false,
+              "summary": "The sender's contact, `mailto:` or `https:`.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vapid-token-verify",
+      "summary": "",
+      "exports": [
+        {
+          "name": "verifyVapidToken",
+          "kind": "function",
+          "import": "@sharadox/web-push-web-library/vapid-token-verify",
+          "signatures": ["verifyVapidToken(properties: VapidTokenVerifyOptions): Promise<VapidClaims>"],
+          "summary": "Checks a VAPID token the way a push service does: an ES256 JWT whose signature matches the public key, with string\n`aud` and `sub` and an `exp` still ahead. Gives its claims, or throws saying what is wrong. For tests and for\nanything that receives VAPID tokens.",
+          "examples": [
+            "import { verifyVapidToken } from \"@sharadox/web-push-web-library/vapid-token-verify\";\nconst { aud, sub } = await verifyVapidToken({ token, publicKey });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "VapidTokenVerifyOptions",
+          "kind": "interface",
+          "import": "@sharadox/web-push-web-library/vapid-token-verify/type",
+          "signatures": ["interface VapidTokenVerifyOptions"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "token",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "publicKey",
+              "type": "string",
+              "optional": false,
+              "summary": "The sender's VAPID public key, base64url (the `k=` of its Authorization header).",
+              "default": ""
+            },
+            {
+              "name": "now",
+              "type": "Date",
+              "optional": true,
+              "summary": "The time to check expiry against. Defaults to now.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    }
+  ]
+}
