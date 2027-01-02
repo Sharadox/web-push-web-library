@@ -1,12 +1,11 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { expect, test } from "vitest";
 
 // end-to-end-encryption-web-library (base64url) is the application's own copy, never a second one: a peer dependency
-// taking every 0.6 release and no prerelease, and a 0.6 for this library's own tests (a released caret, which the
-// release's `channel-use latest` writes, or a 0.6 build pinned exactly while a feature carries it), so the copy an
-// application installs is always the one used.
-const manifest = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
+// taking every 0.6 release and no prerelease, and a 0.6 for this library's own tests (a released caret, which release-all
+// writes, or a 0.6 build pinned exactly), so the copy an application installs is always the one used. The committed
+// package.json is read: continuous integration points the checkout's at linked libraries (same-branch linking).
+const manifest = JSON.parse(execFileSync("git", ["show", "HEAD:package.json"], { encoding: "utf8" })) as {
   dependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
